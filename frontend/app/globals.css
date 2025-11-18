@@ -1,0 +1,17 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  font-family: 'SF Pro Display', 'Inter', sans-serif;
+  background: #f8f8fb;
+  color: #0b0b0f;
+}
+
+a {
+  color: inherit;
+}

@@ -1,0 +1,400 @@
+// Prisma data model for INFNTY Hub
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id          String         @id @default(cuid())
+  name        String
+  email       String         @unique
+  password    String?
+  phone       String?
+  role        Role           @default(MEMBER)
+  locale      String         @default("en")
+  status      UserStatus     @default(ACTIVE)
+  avatarUrl   String?
+  timezone    String         @default("Europe/Amsterdam")
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  authProviders      AuthProvider[]
+  subscriptions      Subscription[]
+  hourBalances       HourBalance[]
+  bookings           Booking[]
+  payments           Payment[]
+  credits            Credit[]
+  creditLedger       CreditLedger[]
+  adminCreditLedger  CreditLedger[] @relation("AdminCreditLedger")
+  notifications      Notification[]
+  auditLogs          AuditLog[]    @relation("ActorLogs")
+  createdEvents      Event[]       @relation("EventCreator")
+  rsvps              EventRsvp[]
+  songRequests       EventSongRequest[]
+}
+
+model AuthProvider {
+  id         String   @id @default(cuid())
+  provider   String
+  providerId String
+  user       User     @relation(fields: [userId], references: [id])
+  userId     String
+
+  @@unique([provider, providerId])
+}
+
+model Plan {
+  id              String   @id @default(cuid())
+  name            String
+  slug            String   @unique
+  monthlyPrice    Int
+  hoursPerMonth   Int?
+  rolloverCapHours Int?
+  rolloverExpiryDays Int?
+  perks           Json?
+  description     String?
+  active          Boolean  @default(true)
+  peakWindowStart Int?     // minutes since midnight
+  peakWindowEnd   Int?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  subscriptions       Subscription[]
+  subscriptionHistory SubscriptionHistory[]
+}
+
+model Subscription {
+  id          String   @id @default(cuid())
+  user        User     @relation(fields: [userId], references: [id])
+  userId      String
+  plan        Plan     @relation(fields: [planId], references: [id])
+  planId      String
+  status      SubscriptionStatus
+  periodStart DateTime
+  periodEnd   DateTime
+  renewsAt    DateTime?
+  autoTopUp   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  history     SubscriptionHistory[]
+}
+
+model SubscriptionHistory {
+  id             String              @id @default(cuid())
+  subscription   Subscription        @relation(fields: [subscriptionId], references: [id])
+  subscriptionId String
+  plan           Plan                @relation(fields: [planId], references: [id])
+  planId         String
+  action         String
+  status         SubscriptionStatus
+  metadata       Json?
+  createdAt      DateTime            @default(now())
+}
+
+model HourBalance {
+  id            String    @id @default(cuid())
+  user          User      @relation(fields: [userId], references: [id])
+  userId        String
+  hoursAvailable Decimal   @db.Decimal(8,2)
+  expiresAt     DateTime?
+  source        BalanceSource
+  metadata      Json?
+  createdAt     DateTime  @default(now())
+}
+
+model Room {
+  id          String   @id @default(cuid())
+  name        String
+  location    String
+  equipment   Json?
+  capacity    Int       @default(4)
+  isActive    Boolean   @default(true)
+  dayPassLimit Int?     // per day capacity
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  bookings    Booking[]
+  blocks      RoomBlock[]
+  openingHours RoomOpeningHour[]
+}
+
+model RoomOpeningHour {
+  id           String   @id @default(cuid())
+  room         Room     @relation(fields: [roomId], references: [id])
+  roomId       String
+  dayOfWeek    Int      // 0 = Sunday
+  openMinutes  Int
+  closeMinutes Int
+  createdAt    DateTime @default(now())
+
+  @@unique([roomId, dayOfWeek])
+}
+
+model RoomBlock {
+  id        String   @id @default(cuid())
+  room      Room     @relation(fields: [roomId], references: [id])
+  roomId    String
+  start     DateTime
+  end       DateTime
+  reason    String
+  createdBy String?
+  createdAt DateTime @default(now())
+}
+
+model Booking {
+  id         String      @id @default(cuid())
+  user       User        @relation(fields: [userId], references: [id])
+  userId     String
+  room       Room        @relation(fields: [roomId], references: [id])
+  roomId     String
+  start      DateTime
+  end        DateTime
+  type       BookingType
+  status     BookingStatus
+  source     String?     // member, admin, waitlist
+  holdExpiresAt DateTime?
+  cancellationPolicy Json?
+  checkInAt  DateTime?
+  checkOutAt DateTime?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  payment    Payment?    @relation(fields: [paymentId], references: [id])
+  paymentId  String?
+}
+
+model Payment {
+  id          String    @id @default(cuid())
+  user        User      @relation(fields: [userId], references: [id])
+  userId      String
+  booking     Booking?
+  amount      Int
+  currency    String     @default("EUR")
+  method      String
+  status      PaymentStatus
+  invoiceUrl  String?
+  metadata    Json?
+  createdAt   DateTime   @default(now())
+
+  logs        PaymentLog[]
+}
+
+model CreditLedger {
+  id        String    @id @default(cuid())
+  user      User      @relation(fields: [userId], references: [id])
+  userId    String
+  booking   Booking?  @relation(fields: [bookingId], references: [id])
+  bookingId String?
+  admin     User?     @relation("AdminCreditLedger", fields: [adminId], references: [id])
+  adminId   String?
+  delta     Decimal   @db.Decimal(8,2)
+  source    BalanceSource
+  reason    String
+  createdAt DateTime  @default(now())
+}
+
+model Credit {
+  id        String   @id @default(cuid())
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String
+  hours     Decimal  @db.Decimal(8,2)
+  reason    String
+  createdBy String
+  createdAt DateTime  @default(now())
+}
+
+model Event {
+  id          String        @id @default(cuid())
+  title       String
+  description String?
+  start       DateTime
+  end         DateTime
+  capacity    Int
+  waitlistCap Int?         @default(0)
+  location    String
+  status      EventStatus  @default(draft)
+  room        Room?        @relation(fields: [roomId], references: [id])
+  roomId      String?
+  createdBy   User         @relation("EventCreator", fields: [createdById], references: [id])
+  createdById String
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  rsvps       EventRsvp[]
+  songs       EventSongRequest[]
+}
+
+model PaymentLog {
+  id        String   @id @default(cuid())
+  payment   Payment  @relation(fields: [paymentId], references: [id])
+  paymentId String
+  status    PaymentStatus
+  event     String
+  metadata  Json?
+  providerEventId String? @unique
+  createdAt DateTime @default(now())
+}
+
+model Affiliate {
+  id               String                 @id @default(cuid())
+  code             String                 @unique
+  owner            User?                  @relation(fields: [ownerId], references: [id])
+  ownerId          String?
+  commissionRate   Decimal                @db.Decimal(5,2) @default(0.2)
+  active           Boolean                @default(true)
+  referrals        AffiliateReferral[]
+  commissions      AffiliateCommission[]
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+}
+
+model AffiliateReferral {
+  id           String      @id @default(cuid())
+  affiliate    Affiliate   @relation(fields: [affiliateId], references: [id])
+  affiliateId  String
+  user         User        @relation(fields: [userId], references: [id])
+  userId       String      @unique
+  createdAt    DateTime    @default(now())
+  commissions  AffiliateCommission[]
+}
+
+model AffiliateCommission {
+  id             String               @id @default(cuid())
+  affiliate      Affiliate            @relation(fields: [affiliateId], references: [id])
+  affiliateId    String
+  referral       AffiliateReferral?   @relation(fields: [referralId], references: [id])
+  referralId     String?
+  payment        Payment?             @relation(fields: [paymentId], references: [id])
+  paymentId      String?
+  amount         Decimal              @db.Decimal(10,2)
+  periodStart    DateTime
+  periodEnd      DateTime
+  status         String               @default("pending")
+  createdAt      DateTime             @default(now())
+}
+
+model EventRsvp {
+  id        String     @id @default(cuid())
+  event     Event      @relation(fields: [eventId], references: [id])
+  eventId   String
+  user      User       @relation(fields: [userId], references: [id])
+  userId    String
+  status    RsvpStatus @default(confirmed)
+  waitlistOrder Int?
+  createdAt DateTime   @default(now())
+}
+
+model EventSongRequest {
+  id        String   @id @default(cuid())
+  event     Event    @relation(fields: [eventId], references: [id])
+  eventId   String
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String
+  title     String
+  notes     String?
+  createdAt DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  user      User     @relation(fields: [userId], references: [id])
+  userId    String
+  channel   NotificationChannel
+  type      String
+  payload   Json
+  status    NotificationStatus
+  error     String?
+  sentAt    DateTime?
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actor      User?    @relation("ActorLogs", fields: [actorId], references: [id])
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+}
+
+enum Role {
+  MEMBER
+  ADMIN
+  STUDIO_MANAGER
+  SUPER_ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  PAUSED
+  DISABLED
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  TRIALING
+}
+
+enum BalanceSource {
+  monthly
+  topup
+  rollover
+  credit
+}
+
+enum BookingType {
+  hours
+  daypass
+}
+
+enum BookingStatus {
+  HOLD
+  CONFIRMED
+  CANCELED
+  COMPLETED
+  NO_SHOW
+}
+
+enum EventStatus {
+  draft
+  published
+  canceled
+}
+
+enum RsvpStatus {
+  confirmed
+  waitlist
+  cancelled
+}
+
+enum PaymentStatus {
+  pending
+  succeeded
+  failed
+  refunded
+}
+
+enum NotificationChannel {
+  email
+  sms
+  whatsapp
+  push
+}
+
+enum NotificationStatus {
+  queued
+  sent
+  failed
+}

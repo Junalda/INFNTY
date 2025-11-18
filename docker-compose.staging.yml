@@ -1,0 +1,29 @@
+version: '3.9'
+services:
+  backend:
+    build: ./backend
+    env_file:
+      - backend/.env.example
+    environment:
+      NODE_ENV: staging
+      DATABASE_URL: ${STAGING_DATABASE_URL:-postgresql://infnty:infnty@db:5432/infnty}
+    depends_on:
+      - db
+  frontend:
+    build: ./frontend
+    env_file:
+      - frontend/.env.example
+    environment:
+      NEXT_PUBLIC_API_URL: http://backend:4000
+    depends_on:
+      - backend
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: infnty
+      POSTGRES_USER: infnty
+      POSTGRES_DB: infnty
+    volumes:
+      - db-data-staging:/var/lib/postgresql/data
+volumes:
+  db-data-staging:
